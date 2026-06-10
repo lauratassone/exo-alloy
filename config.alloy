@@ -1,0 +1,147 @@
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces  = [otelcol.exporter.debug.default.input]
+    metrics = [otelcol.processor.attributes.otel_metrics.input]
+
+    logs = [
+      otelcol.processor.filter.logs_demo.input,
+      otelcol.processor.filter.logs_payments.input,
+      otelcol.processor.filter.logs_default.input,
+    ]
+  }
+}
+
+otelcol.processor.filter "logs_demo" {
+  error_mode = "ignore"
+
+  logs {
+    log_record = [
+      `resource.attributes["service.name"] != "demo"`,
+    ]
+  }
+
+  output {
+    logs = [otelcol.exporter.otlphttp.loki_demo.input]
+  }
+}
+
+otelcol.processor.filter "logs_payments" {
+  error_mode = "ignore"
+
+  logs {
+    log_record = [
+      `resource.attributes["service.name"] != "payments"`,
+    ]
+  }
+
+  output {
+    logs = [otelcol.exporter.otlphttp.loki_payments.input]
+  }
+}
+
+otelcol.processor.filter "logs_default" {
+  error_mode = "ignore"
+
+  logs {
+    log_record = [
+      `resource.attributes["service.name"] == "demo" or resource.attributes["service.name"] == "payments"`,
+    ]
+  }
+
+  output {
+    logs = [otelcol.exporter.otlphttp.loki_default.input]
+  }
+}
+
+otelcol.auth.headers "tenant_demo" {
+  header {
+    key   = "X-Scope-OrgID"
+    value = "team-demo"
+  }
+}
+
+otelcol.auth.headers "tenant_payments" {
+  header {
+    key   = "X-Scope-OrgID"
+    value = "team-payments"
+  }
+}
+
+otelcol.auth.headers "tenant_default" {
+  header {
+    key   = "X-Scope-OrgID"
+    value = "default"
+  }
+}
+
+otelcol.exporter.otlphttp "loki_demo" {
+  client {
+    endpoint = "http://loki:3100/otlp"
+    auth     = otelcol.auth.headers.tenant_demo.handler
+  }
+}
+
+otelcol.exporter.otlphttp "loki_payments" {
+  client {
+    endpoint = "http://loki:3100/otlp"
+    auth     = otelcol.auth.headers.tenant_payments.handler
+  }
+}
+
+otelcol.exporter.otlphttp "loki_default" {
+  client {
+    endpoint = "http://loki:3100/otlp"
+    auth     = otelcol.auth.headers.tenant_default.handler
+  }
+}
+
+otelcol.processor.attributes "otel_metrics" {
+  action {
+    key    = "team"
+    value  = "platform"
+    action = "insert"
+  }
+
+  action {
+    key    = "deployment.environment"
+    value  = "lab"
+    action = "insert"
+  }
+
+  output {
+    metrics = [otelcol.exporter.prometheus.otel_metrics.input]
+  }
+}
+
+otelcol.exporter.prometheus "otel_metrics" {
+  forward_to = [prometheus.remote_write.mimir.receiver]
+}
+
+prometheus.scrape "node_exporter" {
+  targets = [
+    {
+      __address__ = "node_exporter:9100",
+    },
+  ]
+
+  scrape_interval = "15s"
+  forward_to = [prometheus.remote_write.mimir.receiver]
+}
+
+prometheus.remote_write "mimir" {
+  endpoint {
+    url = "http://mimir:9009/api/v1/push"
+  }
+}
+
+otelcol.exporter.debug "default" {
+  verbosity = "detailed"
+}

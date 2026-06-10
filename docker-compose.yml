@@ -1,0 +1,95 @@
+services:
+  alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --stability.level=experimental
+      - /etc/alloy/config.alloy
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "12345:12345"
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - mimir
+      - node_exporter
+      - loki
+
+  app:
+    build: .
+    container_name: app
+    environment:
+      OTEL_SERVICE_NAME: demo
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_METRIC_EXPORT_INTERVAL: 5000
+    ports:
+      - "5001:5000"
+    depends_on:
+      - alloy
+
+  app2:
+    build: .
+    container_name: app2
+    environment:
+      OTEL_SERVICE_NAME: payments
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_METRIC_EXPORT_INTERVAL: 5000
+    ports:
+      - "5002:5000"
+    depends_on:
+      - alloy
+
+  mimir:
+    image: grafana/mimir:2.14.0
+    container_name: mimir
+    command:
+      - -config.file=/etc/mimir/mimir.yml
+    ports:
+      - "9009:9009"
+    volumes:
+      - ./mimir.yml:/etc/mimir/mimir.yml
+      - mimir-data:/data/mimir
+
+  node_exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: node_exporter
+    ports:
+      - "9100:9100"
+
+  loki:
+    image: grafana/loki:3.3.0
+    container_name: loki
+    command:
+      - -config.file=/etc/loki/loki.yml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki.yml:/etc/loki/loki.yml
+      - loki-data:/loki
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - mimir
+      - loki
+
+volumes:
+  mimir-data:
+  loki-data:
